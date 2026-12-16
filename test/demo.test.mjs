@@ -30,3 +30,4 @@ function checkCases(fees,advance){
  return count;
 }
 test('Fee arithmetic and simulated transaction safety checks',()=>{checkCases(fees,advance)});
+
