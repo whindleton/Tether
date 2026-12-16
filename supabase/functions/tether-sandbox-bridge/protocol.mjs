@@ -40,6 +40,39 @@ export function requestPlan(x,now=new Date()){
  }
  throw new Error('Invalid operation');
 }
+// The application validates the original participant action (including the QR
+// secret). Independently constrain persisted changes at the database boundary.
+// A revision compare-and-swap still protects against concurrent writes.
+export async function validPatch(row,x,now=Date.now()){
+ const p=x.patch;
+ if(!row||row.code!==x.code||row.revision!==x.revision||!(Date.parse(row.expires_at)>now))return false;
+ const role=row.buyer_hash===x.hash?'buyer':row.seller_hash===x.hash?'seller':null;
+ if(!role)return false;
+ const exact=(...keys)=>fields(p,['revision',...keys]);
+ if(exact('status')&&p.status==='funded')return role==='buyer'&&row.status==='draft';
+ if(exact('handoff_hash'))return role==='seller'&&row.method==='qr'&&row.status==='funded'&&!row.handoff_hash&&hex(p.handoff_hash,64);
+ if(exact('status','handoff_hash')&&p.handoff_hash===null){
+  if(p.status==='disputed')return list(row.status,['funded','proof_submitted']);
+  if(p.status==='released')return role==='buyer'&&((row.method==='qr'&&row.status==='funded'&&hex(row.handoff_hash,64))||(row.method==='file'&&row.status==='proof_submitted'));
+ }
+ const proofKeys=['status','proof_summary','due_at'];
+ const fileKeys=['proof_file_name','proof_file_text','proof_file_sha256'];
+ if(p.status==='proof_submitted'&&(exact(...proofKeys)||exact(...proofKeys,...fileKeys))){
+  if(role!=='seller'||row.status!=='funded'||row.method!=='file'||!text(p.proof_summary,500)||Math.abs(Date.parse(p.due_at)-now-48*3600000)>60000||!Number.isFinite(Date.parse(p.due_at)))return false;
+  if(exact(...proofKeys))return true;
+  if(typeof p.proof_file_name!=='string'||! /^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}[.]txt$/.test(p.proof_file_name)||!text(p.proof_file_text,32768)||p.proof_file_text.includes('\u0000')||!hex(p.proof_file_sha256,64))return false;
+  const bytes=new TextEncoder().encode(p.proof_file_text);
+  if(bytes.length>32768||new TextDecoder().decode(bytes)!==p.proof_file_text)return false;
+  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+  return hash===p.proof_file_sha256;
+ }
+ if(row.status!=='disputed')return false;
+ const position=role+'_position',ack=role+'_acknowledged';
+ if(exact(position)){
+  const v=p[position];return !row[position]&&fields(v,['sellerPercent','note'])&&Number.isInteger(v.sellerPercent)&&v.sellerPercent>=0&&v.sellerPercent<=100&&text(v.note,500);
+ }
+ return exact(ack)&&p[ack]===true&&!row[ack]&&!!row.buyer_position&&!!row.seller_position;
+}
 const respond=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 export function makeHandler({verify,getServiceKey,fetcher=fetch}){
  return async request=>{
@@ -59,7 +92,16 @@ export function makeHandler({verify,getServiceKey,fetcher=fetch}){
    const key=getServiceKey();if(typeof key!=='string'||!key)throw Error();
    const headers={apikey:key,'Content-Type':'application/json',Prefer:plan.method==='POST'?'return=minimal':'return=representation'};
    if(key.split('.').length===3)headers.Authorization='Bearer '+key;
-   const r=await fetcher(PROJECT_URL+plan.path+'?'+new URLSearchParams(plan.params),{method:plan.method,headers,body:plan.body===undefined?undefined:JSON.stringify(plan.body),cache:'no-store',signal:AbortSignal.timeout(7000),redirect:'error'});
+   const call=(method,params,body)=>fetcher(PROJECT_URL+plan.path+'?'+new URLSearchParams(params),{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',signal:AbortSignal.timeout(5000),redirect:'error'});
+   if(plan.method==='PATCH'){
+    const current=await call('GET',{...plan.params,limit:'1'});
+    if(!current.ok)throw Error();
+    const rows=await current.json();
+    if(!Array.isArray(rows)||rows.length>1)throw Error();
+    if(!rows.length)return respond([]);
+    if(!await validPatch(rows[0],x))return respond({error:'Invalid sandbox transition.'},403);
+   }
+   const r=await call(plan.method,plan.params,plan.body);
    if(!r.ok)throw Error();
    if(plan.method==='HEAD')return respond({ok:true});
    if(plan.method==='POST')return respond([]);
