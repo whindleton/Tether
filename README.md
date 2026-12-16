@@ -1,4 +1,4 @@
-# Tether — isolated no-money sandbox v0.3.1
+# Tether — isolated no-money sandbox v0.4.0
 
 The invitation-only persistent sandbox creates buyer and seller capability links at /v/[shortCode]. Bearer links authorize separate roles, not verified identities. Keep them private; they expire after seven days. Reopen the original link if the page reloads. Use fictional details only. The original browser-only demo remains at /demo.
 
@@ -17,3 +17,6 @@ No Stripe, SMS or external AI calls occur. All monetary states are simulations. 
 Node 24.x. Run npm ci, npm test, npm run build, npm run dev. Dependencies and the lockfile are pinned. All tests use fictional fixtures or mock requests.
 
 Deployment verification: visit /status (or GET /api/sandbox/readiness). This read-only check uses a bounded HEAD request to the isolated sandbox table, returns no row data or credential values, and distinguishes missing setup from a failed connection. The scheduled job remains disabled; do not grant new cron-management privileges or configure a recurring job without explicit security approval. The browser demo still works independently of the database.
+
+### Hosted keyless storage (sandbox only)
+The dedicated Supabase Edge Function tether-sandbox-bridge accepts only short-lived signed Vercel workload tokens for the exact team, project and production hosting target (which hosts the protected no-money sandbox). It accesses only sandbox_vaults, using the provider-managed server key inside Supabase. Set TETHER_SANDBOX_BRIDGE=oidc and SUPABASE_URL in Vercel; retain TETHER_SANDBOX_CREATOR_KEY for invitation-only creation. No service-role credential needs to be exported to Vercel. Local tests retain the direct REST fixture path. The bridge will not execute a scheduler RPC, transfer money, or access other tables. Preview and development tokens are denied. The signed identity and allowed operation policy are tested; independent security review is required before using this pattern in production financial operations.
