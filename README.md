@@ -1,14 +1,17 @@
-# Tether — isolated no-money sandbox
+# Tether — isolated no-money sandbox v0.3
 
-The original interactive browser demo remains at /demo. The new invitation-only persistent demo creates buyer and seller capability links for /v/[shortCode]. These bearer links authorize separate roles, not verified identities. They must be kept private, expire in seven days, and grant access only to synthetic test vaults. Reopen the original link if the page is reloaded. No money, phone numbers, payment credentials or customer data should be entered.
+The invitation-only persistent sandbox creates buyer and seller capability links at /v/[shortCode]. Bearer links authorize separate roles, not verified identities. Keep them private; they expire after seven days. Reopen the original link if the page reloads. Use fictional details only. The original browser-only demo remains at /demo.
 
 ## Browser-only setup
-1. Apply supabase/sandbox.sql to the dedicated Tether project (never a production payment project).
-2. In the Vercel project settings add server-only environment variables SUPABASE_URL (the dedicated project URL), SUPABASE_SERVICE_ROLE_KEY (secret/service role; never public), and TETHER_SANDBOX_CREATOR_KEY (a unique random 32+ character private tester key).
-3. Deploy only to an approved no-extra-cost environment. Share the tester key privately with authorized testers; never commit any secret.
-4. Create a fictional vault, individually open its buyer and seller links, simulate funding, delivery note or handoff code, approval, and dispute. The backend checks bearer capabilities, expiry and atomic revision changes. No Stripe, SMS, cron or AI calls are made. All monetary states are simulations.
 
-The handoff code is one-use and must be saved when generated. No QR rendering, file uploads, auto-release job, collection/deletion schedule, or actual identity verification is implemented. Expired rows require authorized cleanup. Do not use this setup for real transactions. Rate limits, session revocation, verified identities, evidence upload security, signed test payment webhooks, provider onboarding, reconciliation, formal security review, provider and regulatory approval are required before further financial integration. Make repository private before proprietary code. Use no real funds.
+1. Apply supabase/sandbox.sql only to a new dedicated sandbox database; apply supabase/sandbox_v03.sql as the next migration. Both have already been applied to Tether's dedicated project.
+2. In the Vercel project settings add server-only environment variables SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, TETHER_SANDBOX_CREATOR_KEY (random 32+ character tester key), TETHER_SANDBOX_CRON_SECRET (a separate random 32+ character scheduler key). Never commit real values. The server rejects unconfigured requests.
+3. Deploy only to an approved no-extra-cost environment. Share tester key privately. Do not add a recurring schedule until hosting cost and security are verified.
+4. Create a fictional deal; open both links separately. Simulate funding, use QR or file approval, or dispute and negotiate. QR frames are decoded locally in the browser. The buyer must explicitly confirm a scanned handoff. The seller can upload a small fictional UTF-8 .txt file (32 KiB max); only the two authorized roles can download it. Text is served as attachment with hash verification. No public storage URLs. File contents do not leave the sandbox database except for authorized downloads.
+5. The protected GET /api/cron/auto-release invokes the database scheduler RPC for up to 100 eligible sandbox vaults; it rejects missing or wrong bearer scheduler secrets. Only due proof-submitted file deals can be marked simulated released. Expired and disputed rows are excluded. No actual schedule is activated.
+6. In a dispute both parties may submit one proposed seller share and fictional reason. The arithmetic midpoint is nonbinding, excludes fees, and requires no AI service. Acknowledging the result never releases a disputed vault. Actual AI analysis is not connected.
+
+No Stripe, SMS or external AI calls occur. All monetary states are simulations. QR camera scanning needs a secure context and permission; manual code entry remains available. Text uploads deliberately exclude PDFs, images and executables. Expired rows require authorized cleanup. Identity verification, rate limits, secure account/session revocation, malware scanning for expanded evidence types, signed test payment webhooks, seller onboarding, reconciliation, full security review, provider and regulatory approval still required for any production financial operations. Make repository private before proprietary integration. Never use real funds.
 
 ## Development
-Node 22+. npm install, npm test, npm run build, npm run dev. Direct dependencies are pinned; generate and commit lockfile before production.
+Node 22+. Run npm ci, npm test, npm run build, npm run dev. Dependencies and the lockfile are pinned. All tests use fictional fixtures or mock requests.
