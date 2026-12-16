@@ -1,0 +1,1 @@
+export default function Terms(){return <article><h1>Demo terms</h1><p>This software is an evaluation prototype. It does not provide escrow, payment processing, identity verification or dispute resolution services. Do not rely on it for real transactions. Production terms are pending legal and provider review.</p><a href="/">Return to demo</a></article>}

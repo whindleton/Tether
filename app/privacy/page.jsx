@@ -1,0 +1,1 @@
+export default function Privacy(){return <article><h1>Demo privacy</h1><p>Do not submit personal or payment information. Demo fields remain in browser memory and reset when the page reloads. Hosting services may record ordinary access logs. Production privacy disclosures require review before launch.</p><a href="/">Return to demo</a></article>}
