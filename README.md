@@ -1,4 +1,4 @@
-# Tether — isolated no-money sandbox v0.3
+# Tether — isolated no-money sandbox v0.3.1
 
 The invitation-only persistent sandbox creates buyer and seller capability links at /v/[shortCode]. Bearer links authorize separate roles, not verified identities. Keep them private; they expire after seven days. Reopen the original link if the page reloads. Use fictional details only. The original browser-only demo remains at /demo.
 
@@ -14,4 +14,6 @@ The invitation-only persistent sandbox creates buyer and seller capability links
 No Stripe, SMS or external AI calls occur. All monetary states are simulations. QR camera scanning needs a secure context and permission; manual code entry remains available. Text uploads deliberately exclude PDFs, images and executables. Expired rows require authorized cleanup. Identity verification, rate limits, secure account/session revocation, malware scanning for expanded evidence types, signed test payment webhooks, seller onboarding, reconciliation, full security review, provider and regulatory approval still required for any production financial operations. Make repository private before proprietary integration. Never use real funds.
 
 ## Development
-Node 22+. Run npm ci, npm test, npm run build, npm run dev. Dependencies and the lockfile are pinned. All tests use fictional fixtures or mock requests.
+Node 24.x. Run npm ci, npm test, npm run build, npm run dev. Dependencies and the lockfile are pinned. All tests use fictional fixtures or mock requests.
+
+Deployment verification: visit /status (or GET /api/sandbox/readiness). This read-only check uses a bounded HEAD request to the isolated sandbox table, returns no row data or credential values, and distinguishes missing setup from a failed connection. The scheduled job remains disabled; do not grant new cron-management privileges or configure a recurring job without explicit security approval. The browser demo still works independently of the database.
