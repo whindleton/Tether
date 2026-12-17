@@ -6,6 +6,7 @@ import {GET as download} from '../app/api/sandbox/vaults/[shortCode]/file/route.
 import {ISSUER,AUDIENCE,SUBJECT,PROJECT_URL,makeHandler} from '../supabase/functions/tether-sandbox-bridge/protocol.mjs';
 import {digest} from '../lib/sandbox.mjs';
 import {QA_CHECKS,runHostedQa} from '../lib/hosted-qa.mjs';
+import {makeBuildRouteFetcher} from '../lib/build-qa.mjs';
 
 test('synthetic API journey through real app routes and bridge, with mocked storage only',async()=>{
  const env={SUPABASE_URL:PROJECT_URL,TETHER_SANDBOX_BRIDGE:'oidc',TETHER_SANDBOX_CREATOR_KEY:'fixture-creator-not-a-real-access-key'};
@@ -81,14 +82,7 @@ test('synthetic API journey through real app routes and bridge, with mocked stor
   assert.equal(ack.vault.mediation.bothAcknowledged,true);assert.equal(ack.vault.status,'disputed');
   // Run the same browser operator QA suite through the actual route handlers.
   const count=db.size, progress=[];
-  const qa=await runHostedQa(env.TETHER_SANDBOX_CREATOR_KEY,{onResult:item=>progress.push(item),fetcher:async(path,opts)=>{
-   assert.ok(path.startsWith('/api/sandbox/vaults'));
-   const request=new Request('https://example.invalid'+path,{...opts,headers:{...opts.headers,'x-vercel-oidc-token':oidc}});
-   if(path==='/api/sandbox/vaults')return create(request);
-   const [,code,file]=path.match(/^\/api\/sandbox\/vaults\/([a-f0-9]{24})(\/file)?$/)||[];
-   assert.ok(code);
-   return file?download(request,ctx(code)):opts.method==='POST'?change(request,ctx(code)):get(request,ctx(code));
-  }});
+  const qa=await runHostedQa(env.TETHER_SANDBOX_CREATOR_KEY,{onResult:item=>progress.push(item),fetcher:makeBuildRouteFetcher(oidc)});
   assert.equal(qa.passed,QA_CHECKS.length);assert.equal(qa.total,11);assert.equal(db.size,count+3);assert.deepEqual(progress,qa.outcomes);
   assert.ok(!JSON.stringify(qa).includes(env.TETHER_SANDBOX_CREATOR_KEY));
  }finally{globalThis.fetch=old;for(const [k,v] of Object.entries(saved)){if(v===undefined)delete process.env[k];else process.env[k]=v}}
