@@ -5,6 +5,7 @@ import {GET as get,POST as change} from '../app/api/sandbox/vaults/[shortCode]/r
 import {GET as download} from '../app/api/sandbox/vaults/[shortCode]/file/route.js';
 import {ISSUER,AUDIENCE,SUBJECT,PROJECT_URL,makeHandler} from '../supabase/functions/tether-sandbox-bridge/protocol.mjs';
 import {digest} from '../lib/sandbox.mjs';
+import {QA_CHECKS,runHostedQa} from '../lib/hosted-qa.mjs';
 
 test('synthetic API journey through real app routes and bridge, with mocked storage only',async()=>{
  const env={SUPABASE_URL:PROJECT_URL,TETHER_SANDBOX_BRIDGE:'oidc',TETHER_SANDBOX_CREATOR_KEY:'fixture-creator-not-a-real-access-key'};
@@ -78,5 +79,24 @@ test('synthetic API journey through real app routes and bridge, with mocked stor
   assert.ok(!JSON.stringify(other).includes('Private fictional buyer note'));
   await action(file,file.buyer,{event:'acknowledge'});const ack=await action(file,file.seller,{event:'acknowledge'});
   assert.equal(ack.vault.mediation.bothAcknowledged,true);assert.equal(ack.vault.status,'disputed');
+  // Run the same browser operator QA suite through the actual route handlers.
+  const count=db.size, progress=[];
+  const qa=await runHostedQa(env.TETHER_SANDBOX_CREATOR_KEY,{onResult:item=>progress.push(item),fetcher:async(path,opts)=>{
+   assert.ok(path.startsWith('/api/sandbox/vaults'));
+   const request=new Request('https://example.invalid'+path,{...opts,headers:{...opts.headers,'x-vercel-oidc-token':oidc}});
+   if(path==='/api/sandbox/vaults')return create(request);
+   const [,code,file]=path.match(/^\/api\/sandbox\/vaults\/([a-f0-9]{24})(\/file)?$/)||[];
+   assert.ok(code);
+   return file?download(request,ctx(code)):opts.method==='POST'?change(request,ctx(code)):get(request,ctx(code));
+  }});
+  assert.equal(qa.passed,QA_CHECKS.length);assert.equal(qa.total,11);assert.equal(db.size,count+3);assert.deepEqual(progress,qa.outcomes);
+  assert.ok(!JSON.stringify(qa).includes(env.TETHER_SANDBOX_CREATOR_KEY));
  }finally{globalThis.fetch=old;for(const [k,v] of Object.entries(saved)){if(v===undefined)delete process.env[k];else process.env[k]=v}}
+});
+
+test('hosted QA stops on first failure, does not leak response or key, and never retries creation',async()=>{
+ let calls=0;const key='fictional-private-tester-key-for-qa';
+ const result=await runHostedQa(key,{fetcher:async(path,opts)=>{calls++;assert.equal(path,'/api/sandbox/vaults');assert.equal(opts.method,'POST');return Response.json({error:key},{status:403})}});
+ assert.equal(calls,1);assert.equal(result.passed,0);assert.equal(result.outcomes[0].status,'fail');assert.equal(result.outcomes.length,1);assert.ok(!JSON.stringify(result).includes(key));
+ await assert.rejects(()=>runHostedQa('short',{fetcher:async()=>{throw Error('must not call')}}));
 });
