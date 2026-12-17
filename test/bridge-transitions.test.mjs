@@ -7,10 +7,10 @@ function fixture(method='qr'){
  const {row,buyer,seller}=makeVault({title:'Synthetic',terms:'Fictional',amount:'100',kind:'p2p',split:'split',method});
  return {row:{...row,status:'draft',revision:0,expires_at:new Date(Date.now()+86400000).toISOString()},buyer,seller};
 }
-const payload=(row,secret,patch)=>({op:'patch',code:row.code,hash:digest(secret),revision:row.revision,patch:{revision:row.revision+1,...patch}});
+const payload=(row,secret,patch,confirmation)=>({op:'patch',code:row.code,hash:digest(secret),revision:row.revision,patch:{revision:row.revision+1,...patch},...(confirmation===undefined?{}:{confirmation})});
 async function step(row,secret,event){
  const {patch,handoff}=transition(row,secret,event);
- assert.equal(await validPatch(row,payload(row,secret,patch)),true,event.event);
+ assert.equal(await validPatch(row,payload(row,secret,patch,event.handoff)),true,event.event);
  return {row:{...row,...patch},handoff};
 }
 test('bridge independently accepts valid QR transitions and refuses wrong actors or frozen release',async()=>{
@@ -21,6 +21,8 @@ test('bridge independently accepts valid QR transitions and refuses wrong actors
  assert.equal(await validPatch(row,payload(row,buyer,{handoff_hash:'a'.repeat(64)})),false);
  const issued=await step(row,seller,{event:'handoff'});row=issued.row;
  assert.equal(await validPatch(row,payload(row,seller,{status:'released',handoff_hash:null})),false);
+ assert.equal(await validPatch(row,payload(row,buyer,{status:'released',handoff_hash:null})),false);
+ assert.equal(await validPatch(row,payload(row,buyer,{status:'released',handoff_hash:null},'0'.repeat(64))),false);
  const released=await step(row,buyer,{event:'confirm',handoff:issued.handoff});
  assert.equal(released.row.status,'released');
  ({row}=await step(row,seller,{event:'dispute'}));

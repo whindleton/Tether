@@ -31,17 +31,18 @@ export function requestPlan(x,now=new Date()){
  if(!hex(code,24)||!hex(hash,64))throw new Error('Invalid capability');
  const params={code:'eq.'+code,or:'(buyer_hash.eq.'+hash+',seller_hash.eq.'+hash+')',expires_at:'gt.'+active};
  if(x.op==='read'&&fields(x,['op','code','hash']))return {method:'GET',path,params:{...params,limit:'1'}};
- if(x.op==='patch'&&fields(x,['op','code','hash','revision','patch'])){
+ if(x.op==='patch'&&(fields(x,['op','code','hash','revision','patch'])||fields(x,['op','code','hash','revision','patch','confirmation']))){
   const p=x.patch;
   if(!Number.isSafeInteger(x.revision)||x.revision<0||x.revision>=2147483647||!obj(p)||p.revision!==x.revision+1||
      Object.keys(p).some(k=>!patchFields.has(k))||Object.keys(p).length<2)throw new Error('Invalid patch');
   if('status' in p&&!list(p.status,['funded','proof_submitted','disputed','released']))throw new Error('Invalid state');
+  if('confirmation' in x&&(!hex(x.confirmation,64)||p.status!=='released'||p.handoff_hash!==null))throw new Error('Invalid handoff confirmation');
   return {method:'PATCH',path,params:{...params,revision:'eq.'+x.revision},body:p};
  }
  throw new Error('Invalid operation');
 }
-// The application validates the original participant action (including the QR
-// secret). Independently constrain persisted changes at the database boundary.
+// Independently validate the participant action, including the one-use QR
+// secret. The confirmation is never forwarded to the database.
 // A revision compare-and-swap still protects against concurrent writes.
 export async function validPatch(row,x,now=Date.now()){
  const p=x.patch;
@@ -53,7 +54,16 @@ export async function validPatch(row,x,now=Date.now()){
  if(exact('handoff_hash'))return role==='seller'&&row.method==='qr'&&row.status==='funded'&&!row.handoff_hash&&hex(p.handoff_hash,64);
  if(exact('status','handoff_hash')&&p.handoff_hash===null){
   if(p.status==='disputed')return list(row.status,['funded','proof_submitted']);
-  if(p.status==='released')return role==='buyer'&&((row.method==='qr'&&row.status==='funded'&&hex(row.handoff_hash,64))||(row.method==='file'&&row.status==='proof_submitted'));
+  if(p.status==='released'){
+   if(role!=='buyer')return false;
+   if(row.method==='file')return row.status==='proof_submitted'&&!Object.hasOwn(x,'confirmation');
+   if(row.method!=='qr'||row.status!=='funded'||!hex(row.handoff_hash,64)||!hex(x.confirmation,64))return false;
+   const hashed=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(x.confirmation));
+   const bytes=new Uint8Array(hashed);
+   // Compare all bytes, without an early exit on a matching prefix.
+   let diff=0;for(let i=0;i<bytes.length;i++)diff|=bytes[i]^parseInt(row.handoff_hash.slice(i*2,i*2+2),16);
+   return diff===0;
+  }
  }
  const proofKeys=['status','proof_summary','due_at'];
  const fileKeys=['proof_file_name','proof_file_text','proof_file_sha256'];
