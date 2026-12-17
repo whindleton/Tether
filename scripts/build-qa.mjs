@@ -12,7 +12,7 @@ if(decision==='skip'){
  try{
   const result=await runHostedQa(process.env.TETHER_SANDBOX_CREATOR_KEY,{
    fetcher:makeBuildRouteFetcher(process.env.VERCEL_OIDC_TOKEN),
-   onResult:item=>console.log('Tether hosted acceptance: '+item.status.toUpperCase()+' — '+item.label)
+   onResult:item=>console.log('Tether hosted acceptance: '+item.status.toUpperCase()+' — '+item.label+(item.detail?' — '+item.detail:''))
   });
   console.log('Tether hosted acceptance: '+result.passed+'/'+result.total+' passed.');
   if(result.passed!==result.total)process.exitCode=1;

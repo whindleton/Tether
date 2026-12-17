@@ -73,3 +73,14 @@ test('real bridge handler checks current state before PATCH and preserves CAS at
  const conflict=await call(buyer,{status:'disputed',handoff_hash:null});assert.deepEqual(await conflict.json(),[]);assert.equal(row.status,'funded');
  assert.equal(reads,3);assert.equal(writes,2);
 });
+
+test('bridge retries transient reads only and never replays an ambiguous write',async()=>{
+ let {row,buyer}=fixture();let reads=0,writes=0;
+ const handler=makeHandler({verify:async()=>claims,getServiceKey:()=> 'fictional-key',fetcher:async(url,opts)=>{
+  if(opts.method==='GET'){reads++;if(reads===1)return new Response(null,{status:503});return Response.json([row]);}
+  assert.equal(opts.method,'PATCH');writes++;throw new Error('Ambiguous upstream timeout');
+ }});
+ const p=payload(row,buyer,{status:'funded'});
+ const r=await handler(new Request('https://example.invalid',{method:'POST',headers:{Authorization:'Bearer fixture','Content-Type':'application/json'},body:JSON.stringify(p)}));
+ assert.equal(r.status,503);assert.equal(reads,2);assert.equal(writes,1);
+});

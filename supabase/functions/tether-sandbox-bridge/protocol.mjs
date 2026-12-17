@@ -102,7 +102,17 @@ export function makeHandler({verify,getServiceKey,fetcher=fetch}){
    const key=getServiceKey();if(typeof key!=='string'||!key)throw Error();
    const headers={apikey:key,'Content-Type':'application/json',Prefer:plan.method==='POST'?'return=minimal':'return=representation'};
    if(key.split('.').length===3)headers.Authorization='Bearer '+key;
-   const call=(method,params,body)=>fetcher(PROJECT_URL+plan.path+'?'+new URLSearchParams(params),{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',signal:AbortSignal.timeout(5000),redirect:'error'});
+   // Retry a bounded, read-only transport failure once. Never replay a
+   // mutation after an ambiguous response: the revision gate and caller
+   // refresh are the authority for determining whether a write committed.
+   const call=async(method,params,body)=>{
+    const readOnly=method==='GET'||method==='HEAD';
+    const send=()=>fetcher(PROJECT_URL+plan.path+'?'+new URLSearchParams(params),{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',signal:AbortSignal.timeout(readOnly?4000:5000),redirect:'error'});
+    if(!readOnly)return send();
+    try{const r=await send();if(![502,503,504].includes(r.status))return r;try{await r.body?.cancel()}catch{}}catch{}
+    await new Promise(resolve=>setTimeout(resolve,200));
+    return send();
+   };
    if(plan.method==='PATCH'){
     const current=await call('GET',{...plan.params,limit:'1'});
     if(!current.ok)throw Error();
