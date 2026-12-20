@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {ISSUER,AUDIENCE,SUBJECT,PROJECT_URL,makeHandler,validPatch} from '../supabase/functions/tether-sandbox-bridge/protocol.mjs';
+import {ISSUER,AUDIENCE,SUBJECT,PROJECT_URL,makeHandler,validPatch,validRotation,requestPlan} from '../supabase/functions/tether-sandbox-bridge/protocol.mjs';
 import {digest,makeVault,transition} from '../lib/sandbox.mjs';
 const claims={iss:ISSUER,aud:AUDIENCE,sub:SUBJECT,owner_id:'team_Aqxjjndrm4EIZ7ZFkRhjNr45',project_id:'prj_4IrgFOqyfNPx1b0kRGuIzQN1c9QU',environment:'production',deployment_id:'dpl_fictional'};
 function fixture(method='qr'){
@@ -83,4 +83,31 @@ test('bridge retries transient reads only and never replays an ambiguous write',
  const p=payload(row,buyer,{status:'funded'});
  const r=await handler(new Request('https://example.invalid',{method:'POST',headers:{Authorization:'Bearer fixture','Content-Type':'application/json'},body:JSON.stringify(p)}));
  assert.equal(r.status,503);assert.equal(reads,2);assert.equal(writes,1);
+});
+
+test('rotation is a separate, revision-guarded, own-role operation; generic patch cannot edit identity',async()=>{
+ const {row,buyer,seller}=fixture('file');row.status='disputed';row.revision=5;
+ const newHash=digest('e'.repeat(64));
+ const x={op:'rotate',code:row.code,hash:digest(buyer),revision:5,role:'buyer',new_hash:newHash};
+ const plan=requestPlan(x);
+ assert.deepEqual(plan.body,{buyer_hash:newHash,revision:6});
+ assert.equal(plan.params.buyer_hash,'eq.'+digest(buyer));
+ assert.equal(validRotation(row,x),true);
+ assert.equal(validRotation(row,{...x,role:'seller'}),false);
+ const sellerRotation={...x,role:'seller',hash:digest(seller)};
+ assert.equal(validRotation(row,sellerRotation),true);
+ assert.deepEqual(requestPlan(sellerRotation).body,{seller_hash:newHash,revision:6});
+ assert.equal(validRotation(row,{...x,new_hash:digest(seller)}),false);
+ assert.equal(validRotation(row,{...x,revision:4}),false);
+ assert.equal(validRotation({...row,expires_at:new Date(0).toISOString()},x),false);
+ assert.throws(()=>requestPlan({...x,status:'released'}));
+ assert.throws(()=>requestPlan({op:'patch',code:row.code,hash:digest(buyer),revision:5,patch:{buyer_hash:newHash,revision:6}}));
+ const patched=transition(row,buyer,{event:'rotate_access',replacement:'e'.repeat(64)}).patch;
+ assert.deepEqual(patched,plan.body);
+ assert.throws(()=>transition(row,buyer,{event:'rotate_access',replacement:seller}));
+ assert.throws(()=>transition(row,buyer,{event:'rotate_access',replacement:'short'}));
+ assert.throws(()=>transition(row,buyer,{event:'rotate_access',replacement:buyer}));
+ assert.doesNotThrow(()=>transition({...row,...patched},'e'.repeat(64),{event:'rotate_access',replacement:'f'.repeat(64)}));
+ assert.throws(()=>transition({...row,...patched},buyer,{event:'rotate_access',replacement:'f'.repeat(64)}));
+ assert.equal(validRotation({...row,...patched},x),false);
 });

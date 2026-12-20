@@ -5,7 +5,46 @@ import {HandoffQR,HandoffScanner} from '../../../components/HandoffQR.jsx';
 const usd=c=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(c/100);
 export default function Vault(){
  const {shortCode}=useParams();const [secret,setSecret]=useState(''),[vault,setVault]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[proof,setProof]=useState(''),[handoff,setHandoff]=useState(''),[issued,setIssued]=useState(''),[file,setFile]=useState(null),[note,setNote]=useState(''),[sellerPercent,setSellerPercent]=useState('50');
+ const [replacement,setReplacement]=useState(''),[rotationStage,setRotationStage]=useState(''),[newLink,setNewLink]=useState('');
  const path='/api/sandbox/vaults/'+shortCode;
+ const linkFor=key=>typeof location==='undefined'?'':location.origin+'/v/'+shortCode+'#'+key;
+ function prepareReplacement(){
+  try{
+   const key=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
+   setReplacement(key);setRotationStage('prepared');setNewLink('');setError('');
+  }catch{setError('Secure link generation is unavailable on this device.');}
+ }
+ function acceptReplacement(key,updated){
+  setSecret(key);setVault(updated);setNewLink(linkFor(key));setReplacement('');setRotationStage('');setError('');
+ }
+ async function verifyReplacement(){
+  const r=await fetch(path,{headers:{Authorization:'Bearer '+replacement},cache:'no-store'});
+  if(!r.ok)return false;
+  const updated=await r.json();
+  if(updated.role!==vault.role||updated.code!==vault.code)return false;
+  acceptReplacement(replacement,updated);return true;
+ }
+ async function rotateAccess(){
+  if(!replacement||busy)return;
+  setBusy(true);setError('');
+  try{
+   // The candidate is already visible before the write. Never replay it.
+   try{
+    const r=await fetch(path,{method:'POST',headers:{Authorization:'Bearer '+secret,'Content-Type':'application/json'},body:JSON.stringify({event:'rotate_access',replacement}),cache:'no-store'});
+    if(r.ok&&await verifyReplacement())return;
+   }catch{}
+   try{if(await verifyReplacement())return}catch{}
+   setRotationStage('uncertain');
+   setError('Replacement not confirmed. Keep both links. Check the replacement without repeating the change; reopen your original link if it is still active.');
+  }finally{setBusy(false)}
+ }
+ async function checkReplacement(){
+  setBusy(true);setError('');
+  try{if(!await verifyReplacement())setError('New link is not confirmed. Keep your original and candidate links.');}
+  catch{setError('Unable to check the new link. Try the check again later.');}
+  finally{setBusy(false)}
+ }
+
  useEffect(()=>{const key=location.hash.slice(1);if(/^[a-f0-9]{64}$/.test(key)){setSecret(key);history.replaceState(null,'',location.pathname)}else setError('Open your private buyer or seller link to access this test vault.');},[shortCode]);
  async function request(event,active=secret,extra={}){
   if(!active)return;setBusy(true);setError('');
@@ -28,5 +67,11 @@ export default function Vault(){
  {['funded','proof_submitted'].includes(vault.status)&&<button className="secondary" disabled={busy} onClick={()=>request('dispute')}>Dispute and freeze</button>}
  {vault.status==='disputed'&&<><p className="notice">Disputed. All releases are blocked. The following negotiation exercise is nonbinding and does not use AI or move funds.</p>{!vault.mediation?.ownPosition?<><label>Requested seller share of original deal (%)<input type="number" min="0" max="100" step="1" value={sellerPercent} onChange={e=>setSellerPercent(e.target.value)}/></label><label>Fictional explanation<textarea maxLength={500} value={note} onChange={e=>setNote(e.target.value)}/></label><button disabled={busy||!note.trim()||sellerPercent===''||!Number.isInteger(Number(sellerPercent))||Number(sellerPercent)<0||Number(sellerPercent)>100} onClick={()=>request('position',secret,{note,sellerPercent:Number(sellerPercent)})}>Submit position</button></>:<p>Your position: {vault.mediation.ownPosition.sellerPercent}% to seller. {vault.mediation.otherSubmitted?'Both positions submitted.':'Waiting for other participant.'}</p>}{vault.mediation?.proposal&&<><div className="quote"><p>Proposed principal to seller <strong>{usd(vault.mediation.proposal.sellerCents)}</strong></p><p>Proposed principal to buyer <strong>{usd(vault.mediation.proposal.buyerCents)}</strong></p></div><p>{vault.mediation.proposal.note} Fees are excluded from this exercise.</p><button disabled={busy||vault.mediation.ownAcknowledged} onClick={()=>request('acknowledge')}>{vault.mediation.ownAcknowledged?'Proposal acknowledged':'Acknowledge nonbinding proposal'}</button>{vault.mediation.bothAcknowledged&&<p>Both participants acknowledged the proposal. Vault remains disputed; nothing is released.</p>}</>}</>}
  {vault.status==='released'&&<p className="notice">Simulated release completed. No funds moved.</p>}
- <button disabled={busy} className="secondary" onClick={()=>request(null)}>Refresh vault</button></div></>:<h2>{busy?'Loading vault…':'Test vault'}</h2>}{error&&<p role="alert" className="notice">{error}</p>}<p><a href="/">Return home</a></p></div></article>
+ <button disabled={busy} className="secondary" onClick={()=>request(null)}>Refresh vault</button>
+ <details><summary>Private link security</summary><p>Replace only your own access link. Your old link stops working once the change succeeds. The other participant and deal status are unaffected. Save the replacement before confirming; this is not account recovery.</p>
+ {newLink&&<label>Active replacement link<input readOnly value={newLink}/></label>}
+ {!replacement&&<button disabled={busy} className="secondary" onClick={prepareReplacement}>Prepare replacement link</button>}
+ {replacement&&<><label>Save this private candidate link before confirming<input readOnly value={linkFor(replacement)}/></label>
+ {rotationStage==='prepared'?<><button disabled={busy} onClick={rotateAccess}>Replace my access link</button><button disabled={busy} className="secondary" onClick={()=>{setReplacement('');setRotationStage('')}}>Cancel</button></>:<button disabled={busy} className="secondary" onClick={checkReplacement}>Check replacement link</button>}</>}
+ </details></div></>:<h2>{busy?'Loading vault…':'Test vault'}</h2>}{error&&<p role="alert" className="notice">{error}</p>}<p><a href="/">Return home</a></p></div></article>
 }

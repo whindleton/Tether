@@ -33,6 +33,7 @@ test('synthetic API journey through real app routes and bridge, with mocked stor
   assert.equal(o.method,'PATCH');const p=JSON.parse(o.body);
   assert.equal(Object.hasOwn(p,'confirmation'),false);
   assert.equal(Object.hasOwn(p,'handoff'),false);
+  assert.equal(Object.hasOwn(p,'replacement'),false);
   const updated={...row,...p};db.set(row.code,updated);return Response.json([updated]);
  }});
  const req=(method,secret,body)=>new Request('https://example.invalid',{method,headers:{'x-vercel-oidc-token':oidc,...(secret?{Authorization:'Bearer '+secret}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
@@ -83,7 +84,7 @@ test('synthetic API journey through real app routes and bridge, with mocked stor
   // Run the same browser operator QA suite through the actual route handlers.
   const count=db.size, progress=[];
   const qa=await runHostedQa(env.TETHER_SANDBOX_CREATOR_KEY,{onResult:item=>progress.push(item),fetcher:makeBuildRouteFetcher(oidc,{pause:async()=>{}})});
-  assert.equal(qa.passed,QA_CHECKS.length);assert.equal(qa.total,11);assert.equal(db.size,count+3);assert.deepEqual(progress,qa.outcomes);
+  assert.equal(qa.passed,QA_CHECKS.length);assert.equal(qa.total,12);assert.equal(db.size,count+3);assert.deepEqual(progress,qa.outcomes);
   assert.ok(!JSON.stringify(qa).includes(env.TETHER_SANDBOX_CREATOR_KEY));
  }finally{globalThis.fetch=old;for(const [k,v] of Object.entries(saved)){if(v===undefined)delete process.env[k];else process.env[k]=v}}
 });

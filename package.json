@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "next dev",
-    "build": "node scripts/build-qa.mjs && next build",
+    "build": "node scripts/build-qa.mjs && node scripts/build-next.mjs",
     "start": "next start",
     "test": "node --test"
   },

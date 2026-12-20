@@ -11,7 +11,7 @@ export default function QA(){
   finally{setRunning(false)}
  }
  return <article><div className="panel"><p className="eyebrow">PRIVATE SANDBOX QUALITY CHECK</p><h2>Hosted transaction testing</h2>
- <p>Run 11 automated checks against the actual deployed transaction API and connected sandbox database. This does not test payment providers, SMS, live mediation, or scheduled jobs.</p>
+ <p>Run {QA_CHECKS.length} automated checks against the actual deployed transaction API and connected sandbox database. This does not test payment providers, SMS, live mediation, or scheduled jobs.</p>
  <p className="notice">One run creates up to three fictional vaults. Their access links expire after seven days; their records remain in the database pending authorized cleanup. No funds move. The tester key is sent only to the existing creator API and is not saved.</p>
  {!result&&<form onSubmit={start}><label>Private tester access key<input type="password" autoComplete="off" required minLength={32} maxLength={200} disabled={running} value={key} onChange={e=>setKey(e.target.value)}/></label><button disabled={running||key.length<32}>{running?'Running hosted checks…':'Run hosted sandbox checks'}</button></form>}
  {error&&<p role="alert" className="notice">{error}</p>}

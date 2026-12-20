@@ -31,6 +31,11 @@ export function requestPlan(x,now=new Date()){
  if(!hex(code,24)||!hex(hash,64))throw new Error('Invalid capability');
  const params={code:'eq.'+code,or:'(buyer_hash.eq.'+hash+',seller_hash.eq.'+hash+')',expires_at:'gt.'+active};
  if(x.op==='read'&&fields(x,['op','code','hash']))return {method:'GET',path,params:{...params,limit:'1'}};
+ // Dedicated credential rotation, never an identity field in a generic patch.
+ if(x.op==='rotate'&&fields(x,['op','code','hash','revision','role','new_hash'])){
+  if(!Number.isSafeInteger(x.revision)||x.revision<0||x.revision>=2147483647||!list(x.role,['buyer','seller'])||!hex(x.new_hash,64)||x.new_hash===hash)throw new Error('Invalid rotation');
+  return {method:'PATCH',path,params:{...params,revision:'eq.'+x.revision,[x.role+'_hash']:'eq.'+hash},body:{[x.role+'_hash']:x.new_hash,revision:x.revision+1}};
+ }
  if(x.op==='patch'&&(fields(x,['op','code','hash','revision','patch'])||fields(x,['op','code','hash','revision','patch','confirmation']))){
   const p=x.patch;
   if(!Number.isSafeInteger(x.revision)||x.revision<0||x.revision>=2147483647||!obj(p)||p.revision!==x.revision+1||
@@ -83,6 +88,10 @@ export async function validPatch(row,x,now=Date.now()){
  }
  return exact(ack)&&p[ack]===true&&!row[ack]&&!!row.buyer_position&&!!row.seller_position;
 }
+export function validRotation(row,x,now=Date.now()){
+ return !!row&&row.code===x.code&&row.revision===x.revision&&Date.parse(row.expires_at)>now&&
+  list(x.role,['buyer','seller'])&&row[x.role+'_hash']===x.hash&&hex(x.new_hash,64)&&x.new_hash!==row.buyer_hash&&x.new_hash!==row.seller_hash;
+}
 const respond=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 export function makeHandler({verify,getServiceKey,fetcher=fetch}){
  return async request=>{
@@ -119,7 +128,7 @@ export function makeHandler({verify,getServiceKey,fetcher=fetch}){
     const rows=await current.json();
     if(!Array.isArray(rows)||rows.length>1)throw Error();
     if(!rows.length)return respond([]);
-    if(!await validPatch(rows[0],x))return respond({error:'Invalid sandbox transition.'},403);
+    if(!(x.op==='rotate'?validRotation(rows[0],x):await validPatch(rows[0],x)))return respond({error:'Invalid sandbox transition.'},403);
    }
    const r=await call(plan.method,plan.params,plan.body);
    if(!r.ok)throw Error();
